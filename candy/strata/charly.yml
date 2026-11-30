@@ -272,11 +272,16 @@ strata:
         port:
             - 8080
         volume:
-            # A NAMED volume only — a candy can never pin a host path (ledger `P8`, the rootless XDG postures): the deploy
-            # binds it (`{name: strata-data, type: bind, host: ~/.local/share/strata, path: /data}`)
-            # or `charly config strata --bind strata-data` does.
+            # The container path and the sharing are the LAYER's (D-VOL-1): `/data` is the store
+            # upstream writes everything under, and it is `sharing: shared` — one directory per
+            # image box, mounted by every deployment of it (the shards, packs, presets and the key
+            # tolerate concurrent readers). The deploy only places the backing and the host
+            # (`{name: strata-data, type: bind, host: ~/.local/share/strata}`) or
+            # `charly config strata --bind strata-data` does; a candy can never pin a host path
+            # (ledger `P8`, the rootless XDG postures).
             - name: strata-data
               path: /data
+              sharing: shared
         secret_accept:
             # Upstream's OWN name (ledger `P7`), ACCEPTED rather than required: the key is a
             # posture, and a keyless deployment is a supported one (`STRATA_NO_API_KEY` above).

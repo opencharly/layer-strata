@@ -24,9 +24,9 @@ of the layer's job is unchanged; only the mechanism moved.
 | Thing | Why |
 |---|---|
 | the POD GPU contract (`layer-cdi`, or an image that composes it) | the engine loads `libcuda`, which the runtime injects per container; the toolkit must NOT be baked (it shadows the host's NVML) |
-| a **writable** `/data` | presets, run settings, the prepared pack, the encoder file and the API key all live there |
+| a **writable** `/data` | presets, run settings, the prepared pack, the encoder file and the API key all live there. This layer DECLARES it (`strata-data`, `path: /data`, `sharing: shared`, D-VOL-1): one store per image box, mounted by every deployment of it |
 | the `API_KEY` secret ONLY when the deployment wants a key | keyless is a supported posture: the candy declares `secret_accept`, so with nothing stored nothing is injected, and `STRATA_NO_API_KEY: "1"` makes the launcher serve without one. With that empty, upstream mints a key into the volume. A key handed in always wins |
-| a **bind** for the model store | `{name: strata-data, type: bind, host: ~/.local/share/strata, path: /data}` — rootless, XDG; a candy can never pin a host path |
+| a **bind** for the model store | `{name: strata-data, type: bind, host: ~/.local/share/strata}` — the deploy places the backing and the host only; the container path and the sharing are the layer's (D-VOL-2), and a candy can never pin a host path |
 
 ## The configuration surface — upstream's own names, renamed by nothing
 
