@@ -105,5 +105,5 @@ before probing a deployed gateway; it is not this repo's file.
 ## Landing
 
 PR-only. The org-required `charly/pr-validator` is the gate and arms native auto-merge on a PASS;
-`main` is squash-only and direct pushes are disabled. History lives in `CHANGELOG/`, written by
-`tag-on-merge` from the PR body at merge time — the PR body *is* the changelog.
+`main` is squash-only and direct pushes are disabled. History is `git log`: one squash commit per PR,
+whose message is the PR title and body, at its CalVer tag.
