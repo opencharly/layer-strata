@@ -124,8 +124,8 @@ reads its settings.
 ## P4 — The image is a POD-contract image: `base: pod-cdi`, `require: layer-cdi`
 
 **Decision.** `require:` is `layer-supervisord` + `layer-cdi` (newest merged tag). `layer-nvidia`
-and `layer-build-toolchain` are dropped, and `layer-cuda` is NOT named — `layer-cdi` requires it
-itself. `box/strata` becomes `base: pod-cdi.pod-cdi`, imported from `opencharly/pod-cdi` at a
+and `layer-build-toolchain` are dropped, and `layer-cuda` is NOT named: the engine component
+bundles its own CUDA runtime, and `layer-cdi` requires no candy. `box/strata` becomes `base: pod-cdi.pod-cdi`, imported from `opencharly/pod-cdi` at a
 merged tag.
 
 **Why.** A pod does not own its GPU driver: the kernel module is host-global, so the driver
@@ -137,9 +137,8 @@ resolution, so `libnvidia-ml.so.1` resolves to the baked copy, `nvidia-smi` exit
 stack on an image deployed as a pod. `layer-cdi` is the repo that owns the other side, and its own
 plan steps FAIL the build if a host-coupled library or `nvidia*` binary survives.
 
-Naming `layer-cuda` here as well would pin one candy twice in one scope, which is a hard refusal —
-and the pin that MATTERS is `layer-cdi`'s own (`layer-cuda:v2026.323.0252`, the release that
-dropped `require: layer-nvidia`, so a pod cannot be dragged back onto the VM driver layer).
+The GPU itself is granted through the candy's `need: {gpu: {nvidia: {}}}`, because the grant gives a
+deployment only what its stack needs (D-HW-1).
 
 **Evidence.** `charly box inspect strata --format base` → `pod-cdi.pod-cdi`; the generated
 Containerfile builds `pod-cdi.arch.arch-builder` → `pod-cdi.arch.arch` → `strata`, and the runtime
@@ -263,10 +262,8 @@ charly changing which declarations get minted.
 
 **Rootless.** No privileged container, no root-owned host path, no `sudo`; the GPU arrives as a CDI
 device and the store is a host bind under the operator's XDG data directory. The workload's uid is
-1000 in the image, and container **0** on a POD deploy — under `userns=host` the container's root is
-the invoking host user, and that is the only mapping under which a host-owned bind stays writable
-while the CDI file mounts resolve (`plugin-deploy-pod#81`: an idmapped mount needs `CAP_SYS_ADMIN`
-in the userns owning the filesystem's superblock, which no rootless container can hold).
+1000, in the image and in a pod: the unit maps the invoking user to it with `UserNS=keep-id`
+(D-HW-10), so a host-owned bind stays writable.
 The image grants `a+rX` on `/opt/strata` instead of a `chown`, because nothing in that tree is
 written at run time and a `chown` would hardcode a uid that `user_policy` can move.
 
