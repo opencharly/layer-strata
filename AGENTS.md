@@ -51,11 +51,12 @@ before probing a deployed gateway; it is not this repo's file.
   whose own steps fail a build that bakes driver user-space); `pod-strata`'s box supplies the base
   (`base: pod-cdi.pod-cdi`) and the driver arrives from the host through CDI. **Never add
   `layer-nvidia`** here — a baked driver user-space shadows the injected one
-  (opencharly/layer-cuda#21). `layer-cuda` is not named either: `layer-cdi` requires it, and naming
-  it here would pin one candy twice.
+  (opencharly/layer-cuda#21). `layer-cuda` is not named either: the engine component bundles its
+  own CUDA runtime, and the GPU itself is granted through the candy's `need: {gpu: {nvidia: {}}}`.
 - **A model never enters the image.** The weights are 37–188 GB and licensed separately (Qwen
-  Community License 1.0 / Apache-2.0 / Swift Open License). `/data` is a *named* volume here and a
-  host **bind** on the deployment (`host: ~/.local/share/strata`: rootless + XDG).
+  Community License 1.0 / Apache-2.0 / Swift Open License). `/data` is the mount point `strata-data`
+  with `lease: shared`, named `strata-data` in the candy's `default:`; its placement is the local
+  document's, never a repository's.
 - **Pictures are ON by default** (`VISION: cpu`), and upstream's launcher applies the choice on
   every start. The encoder BINARY ships inside the engine component; the encoder FILE (~0.9 GB of
   model data) is fetched once into the store and reused.

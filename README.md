@@ -20,13 +20,16 @@ This repo is the producer that pod pins by tag.
 git clone https://github.com/opencharly/pod-strata && cd pod-strata   # the image lives there
 charly box build strata                            # installs two release archives; no compiler, no GPU needed to build
 mkdir -p ~/.local/share/strata                    # the model store: rootless, XDG
-charly config strata --bind strata-data=~/.local/share/strata   # record that host path for THIS machine
-charly start strata                               # the first start downloads the model (~70 GB) and serves
+# record the store's host path for THIS machine, and publish the server on 127.0.0.1:8080 (an endpoint no deployment publishes stays inside the pod)
+charly config strata --bind strata-data=~/.local/share/strata --publish port-8080=8080
+charly start strata                               # the first start downloads the model (~70 GB) into that store and serves
 ```
 
 Point any client at `http://127.0.0.1:8080/v1` (OpenAI), `http://127.0.0.1:8080` (Anthropic) or
-`/v1/responses` (Codex). Every request needs `Authorization: Bearer <key>`; `GET /health` answers
-without one, by design, so a liveness probe never needs the secret.
+`/v1/responses` (Codex). The `strata` image serves without a key, so publish it only where everyone
+who can reach the port may use the model; with a key (see "The API key"), every `/v1/*` request
+needs `Authorization: Bearer <key>`. `GET /health` never needs one, so a liveness probe never needs
+the secret.
 
 ## Requirements
 
@@ -53,9 +56,10 @@ strata:
       VISION: cpu               # pictures: cpu (on, CPU reader) | gpu | off
       KV: ""                    # conversation memory format; empty = the engine's choice
       GPU: ""                   # card numbers, e.g. "0" or "0,1"; empty = all that fit
-    volume:
-      - {name: strata-data, type: bind, host: ~/.local/share/strata, path: /data}
-    port: [8080]
+    publish:
+      port-8080: {port: 8080}   # the server on 127.0.0.1:8080; without an entry the port is not published
+    # No `mount:` entry needed: the candy's `default:` mounts the shared `strata-data` store, and
+    # its placement is this machine's local document (by default `$CHARLY_DATA_HOME/volume/strata-data`).
     # No `secret:` entry needed. `API_KEY` is an ACCEPTED secret: with none stored nothing is
     # injected, and the posture is decided by `STRATA_NO_API_KEY` (see "The API key").
 ```
@@ -197,8 +201,7 @@ at files you already have), makes the pack, and loads it. Later starts load from
   `opencharly/pod-strata`: the real engine, a
   provisioned store, the projection the deployment asked for, `images: true` by the candy's own
   DEFAULT, one real PNG round-trip whose answer names the colour, and `strata --version` reporting
-  the pinned build as the mapped runtime user (container uid 0: under `userns=host` the container's
-  root IS the invoking host user). It needs the GPU venue and the staged shards, so it is run on
+  the pinned build as the mapped runtime user (uid 1000). It needs the GPU venue and the staged shards, so it is run on
   demand and excluded from the default roster.
 - `charly strata version|status|models|props|config|metrics` — the host-side management CLI (the
   out-of-tree `opencharly/plugin-strata` command plugin), speaking the same HTTP API.

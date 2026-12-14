@@ -24,9 +24,9 @@ of the layer's job is unchanged; only the mechanism moved.
 | Thing | Why |
 |---|---|
 | the POD GPU contract (`layer-cdi`, or an image that composes it) | the engine loads `libcuda`, which the runtime injects per container; the toolkit must NOT be baked (it shadows the host's NVML) |
-| a **writable** `/data` | presets, run settings, the prepared pack, the encoder file and the API key all live there. This layer DECLARES it (`strata-data`, `path: /data`, `sharing: shared`, D-VOL-1): one store per image box, mounted by every deployment of it |
+| a **writable** `/data` | presets, run settings, the prepared pack, the encoder file and the API key all live there. This layer DECLARES the mount point `strata-data` (`path: /data`, `lease: shared`, D-VOL-1), and its `default:` names the store `strata-data`, so every deployment and instance mounts one store |
 | the `API_KEY` secret ONLY when the deployment wants a key | keyless is a supported posture: the candy declares `secret_accept`, so with nothing stored nothing is injected, and `STRATA_NO_API_KEY: "1"` makes the launcher serve without one. With that empty, upstream mints a key into the volume. A key handed in always wins |
-| a **bind** for the model store | `{name: strata-data, type: bind, host: ~/.local/share/strata}` — the deploy places the backing and the host only; the container path and the sharing are the layer's (D-VOL-2), and a candy can never pin a host path |
+| a placement for the model store | the local document's, never the layer's (D-VOL-2): by default the store of a deployment a project authors is the directory `$CHARLY_DATA_HOME/volume/strata-data`, and `charly migrate` keeps a store an earlier placement put elsewhere |
 
 ## The configuration surface — upstream's own names, renamed by nothing
 
@@ -122,9 +122,8 @@ a build context must be able to do — build without a card.
   launcher switches upstream's entrypoint hardcodes are mapped at build (ledger `P10`), and that
   build step FAILS if upstream moves the lines it replaces.
 - **The container needs read+execute on `/opt/strata`** for the runtime uid, which owns nothing
-there — uid 1000 in the image, and container uid **0** on a POD deploy, where `userns=host` maps the
-container's root to the invoking host user (the only mapping that keeps a host-owned bind writable
-while the CDI file mounts resolve).
+there: uid 1000, in the image and in a pod, whose unit maps the invoking user to it with
+  `UserNS=keep-id` (D-HW-10), so a host-owned bind stays writable.
   The layer grants `a+rX` rather than a `chown`: nothing in the tree is written at run time
   (the Terminal's CPython compiles nothing — its `.pyc` files ship in the archive), and a `chown`
   would hardcode a uid that `user_policy` can move.
@@ -135,6 +134,10 @@ while the CDI file mounts resolve).
   archives are fetched by a `run:` step that verifies the pinned sha256 and unpacks in the SAME
   layer. That is not a style choice: a `download:` into a staging path plus a later delete would
   leave 674 MB of archives in a lower layer forever. Filed as `opencharly/spec#397`.
+
+- **A first `charly config` of the box applies no `default:`.** Without
+  `--bind strata-data=<dir>` it mounts a new private volume, and the first start downloads the model
+  again into it. A quick start keeps the flag, and is run as written before it is changed.
 
 ## Related
 

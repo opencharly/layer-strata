@@ -1,5 +1,8 @@
 strata:
     candy:
+        need:
+            gpu:
+                nvidia: {}
         # Strata — the Qwen3.8-Flash-Next inference engine, as a rootless OpenCharly LAYER.
         #
         # The layer's one job is unchanged from ledger `P1`: the engine is IN THE IMAGE, so a fresh
@@ -20,9 +23,10 @@ strata:
         #     container. This candy therefore requires `layer-cdi` (the POD contract, whose own plan
         #     steps FAIL the build if any host-coupled driver library is baked) and nothing of the
         #     VM stack — the image is a POD-contract image by itself, and a plain-cachyos base plus
-        #     this candy is a valid GPU pod (ledger `P4`). `layer-cuda` arrives transitively through
-        #     `layer-cdi`'s own `require:`; naming it here too would pin the same candy twice in one
-        #     scope, which is a hard refusal.
+        #     this candy is a valid GPU pod (ledger `P4`). The engine COMPONENT bundles its own CUDA
+        #     runtime, so no candy here composes `layer-cuda`; the GPU itself is granted through the
+        #     candy's own `need:` (below), because the grant gives a deployment only what its stack
+        #     needs (D-HW-1).
         #   - **The runtime is upstream's entrypoint, not charly's scripts.** `charly-entrypoint.sh`,
         #     `charly-vision.py`, `charly-merge-config.py`, `charly-merge-args.py` and
         #     `charly-build-engine.py` are DELETED: config presets, `STRATA_SET`, the vision pass,
@@ -52,10 +56,9 @@ strata:
               FILE (about 0.9 GB of model data) is fetched once into the model store and reused.
             - **The model store is yours, mounted not baked.** The weights are 37-188 GB and are
               licensed separately from the engine (Qwen Community License 1.0 / Apache-2.0 / Swift
-              Open License), so they never enter the image. `/data` is a named volume here and a
-              *host bind* on the deployment: `host: ~/.local/share/strata` is the committed default,
-              because that is `$XDG_DATA_HOME`'s default and charly expands `~`/`$HOME` but not
-              `$XDG_*` (see opencharly/spec#260).
+              Open License), so they never enter the image. `/data` is the shared store
+              `strata-data`; its placement is the local document's, by default, for a deployment a project authors, the directory
+              `$CHARLY_DATA_HOME/volume/strata-data`.
             - **The whole configuration is the deployment's `env:`**, under upstream's OWN names:
               MODEL, FAMILY, MODEL_PATH, CONTEXT, PARALLEL, VISION, KV, DRAFTING, DRAFT_VOCAB,
               GPU/GPUS, GPU_ROLES, TUNE, PRESET, STRATA_SET, PORT — plus the launcher's two
@@ -71,18 +74,12 @@ strata:
 
             The weights are NOT in this image and no first start is triggered by building it.
         require:
-            - '@github.com/opencharly/layer-supervisord:v2026.314.0710'
-            # The POD GPU contract, and the ONLY GPU layer this candy names. `layer-cdi` composes
-            # `layer-cuda` itself (whose `drv=` strip removes the driver user-space a distro package
-            # manager pulls in behind the toolkit), and its plan steps FAIL the build if any
-            # host-coupled driver library or `nvidia*` binary survives. Naming `layer-nvidia` here
+            - '@github.com/opencharly/layer-supervisord:v2026.338.0850'
+            # The POD GPU contract, and the ONLY GPU layer this candy names: its plan steps FAIL the
+            # build if any host-coupled driver library or `nvidia*` binary survives. Naming `layer-nvidia` here
             # would bake the VM contract's driver user-space, which shadows the host's injected NVML
             # and makes `nvidia-smi` die with "Driver/library version mismatch" (opencharly/layer-cuda#21).
-            # The tag is the CONTRACT: v2026.323.1259 is a merged release whose `require:` names
-            # `layer-cuda:v2026.323.0252`, the toolkit release that dropped `require: layer-nvidia`
-            # — a `require:` is target-blind, so an older `layer-cdi` would drag the VM driver layer
-            # back into every pod that composes this candy (opencharly/layer-cdi#9).
-            - '@github.com/opencharly/layer-cdi:v2026.323.1259'
+            - '@github.com/opencharly/layer-cdi:v2026.347.1028'
         var:
             # ---- the release coordinates (ledger `P1`) ----
             # A release TAG, never `main`: the release assets below are attached to it, and
@@ -269,19 +266,16 @@ strata:
                     # trusting this list. Declared rather than assumed, and idempotent where the
                     # base already carries it.
                     - gcc-libs
-        port:
-            - 8080
-        volume:
-            # The container path and the sharing are the LAYER's (D-VOL-1): `/data` is the store
-            # upstream writes everything under, and it is `sharing: shared` — one directory per
-            # image box, mounted by every deployment of it (the shards, packs, presets and the key
-            # tolerate concurrent readers). The deploy only places the backing and the host
-            # (`{name: strata-data, type: bind, host: ~/.local/share/strata}`) or
-            # `charly config strata --bind strata-data` does; a candy can never pin a host path
-            # (ledger `P8`, the rootless XDG postures).
-            - name: strata-data
-              path: /data
-              sharing: shared
+        provide:
+            endpoint:
+                port-8080: {port: 8080}
+        mount:
+            # `/data` is the store upstream writes everything under: reusable content (the shards,
+            # packs, presets and the key tolerate concurrent writers), so the mount point takes
+            # `lease: shared`, and the candy's `default:` names the store `strata-data`, which
+            # every deployment and instance mounts (D-VOL-1, D-VOL-2). A placement is the local
+            # document's, never this candy's (ledger `P8`, the rootless XDG postures).
+            strata-data: {path: /data, lease: shared}
         secret_accept:
             # Upstream's OWN name (ledger `P7`), ACCEPTED rather than required: the key is a
             # posture, and a keyless deployment is a supported one (`STRATA_NO_API_KEY` above).
@@ -438,10 +432,8 @@ strata:
                 printf '%s  %s\n' "${STRATA_ENTRYPOINT_SHA256}"  /opt/strata/entrypoint.sh   | sha256sum -c -
                 printf '%s  %s\n' "${STRATA_HEALTHCHECK_SHA256}" /opt/strata/healthcheck.sh  | sha256sum -c -
                 printf '%s  %s\n' "${STRATA_WRAPPER_SHA256}"     /usr/local/bin/strata      | sha256sum -c -
-                # The runtime is uid 1000 in the image (and container uid 0 on a POD deploy, where
-                # `userns=host` maps root to the invoking host user); either way it owns nothing under
-                # /opt (the tree was unpacked as
-                # root), and NOTHING inside it needs to be written: the Terminal's CPython compiles
+                # The runtime is uid 1000, in the image and in a pod; it owns nothing under /opt (the tree
+                # was unpacked as root), and NOTHING inside it needs to be written: the Terminal's CPython compiles
                 # nothing at run time (the release archive already carries its `.pyc` files) and every
                 # writable path — presets, run settings, the model, the packs, the key — lives in /data.
                 # What the runtime user does need is read and traversal, plus the execute bit on the six
@@ -941,6 +933,9 @@ strata:
               eventually: "900s"
               retry_interval: "15s"
               command: /opt/strata/terminal/python/bin/python3 /opt/strata/charly-probes.py chat
+        default:
+            mount:
+                strata-data: {name: strata-data}
 
 strata-layer-skill:
     skill:
